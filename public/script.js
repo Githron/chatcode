@@ -1,6 +1,7 @@
 import { uploadLimit, formats, sizeLabel, roomKey, encodeText, decodeText, upload, fetchFile } from "./transfer.js";
 
 import {musicPlayer} from "./music-player.js";
+import {roomCodePattern, inviteRoomCode, roomInviteLink, copyInviteLink} from "./room-invite.js";
 import {downloadBlob, imagePreview, isPreviewImage, releasePreviews as releaseImages} from "./image-preview.js";
 import {videoPlayer, releaseVideo} from "./video-player.js";
 
@@ -105,13 +106,15 @@ async function establish(name,code){
   for(const data of pendingLive)queueMessage(data);
   pendingLive=[];
 }
+const invitedRoom=inviteRoomCode(location.href);
+if(invitedRoom) $("room-code-input").value=invitedRoom;
 $("join-form").onsubmit=async e=>{
   e.preventDefault();if(joining)return;
   const name=$("username-input").value.trim(),code=$("room-code-input").value.trim();
   $("join-error").textContent="";
   for(const [id,value,re,error] of [
     ["username-input",name,/^[a-zA-Z0-9_.-]{1,20}$/,"Use 1–20 letters, numbers, dots, dashes, or underscores for your name."],
-    ["room-code-input",code,/^[a-zA-Z0-9_-]{3,24}$/,"Use a 3–24 character room code with letters, numbers, dashes, or underscores."]]){
+    ["room-code-input",code,roomCodePattern,"Use a 3–24 character room code with letters, numbers, dashes, or underscores."]]){
     $(id).removeAttribute("aria-invalid");
     if(!re.test(value)){ $(id).setAttribute("aria-invalid","true");$("join-error").textContent=error;$(id).focus();return; }
   }
@@ -135,12 +138,27 @@ socket.on("disconnect",()=>{
   $("network").textContent="Reconnecting…";$("wake-status").textContent="Reconnecting…";controls();
 });
 socket.on("connect_error",()=>{$("wake-status").textContent="Connecting to the server…";controls();});
-$("leave-btn").onclick=()=>location.reload();
+$("leave-btn").onclick=()=>{
+  const url=new URL(location.href);
+  if(url.searchParams.has("room") || new URLSearchParams(url.hash.slice(1)).has("room")){
+    url.searchParams.delete("room");
+    if(new URLSearchParams(url.hash.slice(1)).has("room"))url.hash="";
+    window.history.replaceState(window.history.state,"",url.href);
+  }
+  location.reload();
+};
 $("clear-btn").onclick=async()=>{
   if(!confirm("Permanently delete the saved history and shared files for everyone in this room? This cannot be undone."))return;
   try{await emit("clear_chat",{room,confirm:true});}catch(err){notice(err.message);}
 };
 $("copy").onclick=async()=>{try{await navigator.clipboard.writeText(room);notice("Room code copied.");}catch{notice("Room code: "+room);}};
+$("copy-invite").onclick=async()=>{
+  if(!room)return;
+  const link=roomInviteLink(location.origin,room);
+  if(await copyInviteLink(link,navigator.clipboard,value=>window.prompt("Copy this room invite link:",value))){
+    notice("Invite link copied!");
+  }
+};
 let drawerOpen=false;
 function updateDrawer(open=false){
   drawerOpen=mobile.matches&&open;
